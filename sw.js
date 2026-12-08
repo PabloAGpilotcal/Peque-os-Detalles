@@ -1,6 +1,6 @@
 // Service worker de Pequeños Detalles
 // Sube este número cada vez que modifiques index.html para forzar la actualización
-const CACHE_NAME = 'pequenos-detalles-v8';
+const CACHE_NAME = 'pequenos-detalles-v9';
 
 const APP_SHELL = [
   './',
@@ -9,6 +9,7 @@ const APP_SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
+  './icons/logo.png',
 ];
 
 self.addEventListener('install', (event) => {

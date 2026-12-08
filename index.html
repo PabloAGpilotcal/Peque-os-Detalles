@@ -81,6 +81,7 @@
     gap:28px;
   }
   #brand{padding: 0 4px;}
+  .logo-img{display:block; width:100%; max-width:230px; height:auto;}
   .brand-mark{
     width:46px; height:46px; border-radius:50%;
     background: radial-gradient(circle at 32% 28%, #C3ECE9 0%, var(--mint) 55%, #93D6D2 100%);
@@ -244,6 +245,7 @@
 
   /* Mobile */
   #mobiletabs{display:none;}
+  #mobilebrand{display:none;}
   @media (max-width: 800px){
     #rail{display:none;}
     #mobiletabs{
@@ -256,7 +258,8 @@
       border-radius:16px; font-size:13px; color:var(--ink-soft);
     }
     #mobiletabs button.active{background:var(--ink); color:var(--paper-card); font-weight:600;}
-    #mobilebrand{padding:14px 16px 0; display:flex; align-items:center; gap:10px;}
+    #mobilebrand{padding:14px 16px 0; display:flex !important; align-items:center; justify-content:center;}
+    #mobilebrand .logo-img{max-width:240px;}
     #mobilebrand .brand-mark.small{width:32px; height:32px; margin-bottom:0; flex-shrink:0;}
     #mobilebrand h1{font-size:22px; margin:0; color:var(--rust-dark); line-height:1;}
     #main{padding:18px 16px 20px;}
@@ -274,25 +277,14 @@
 <div id="app">
   <aside id="rail">
     <div id="brand">
-      <div class="brand-mark">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 20.2C12 20.2 3.5 15.1 3.5 9.3C3.5 6.4 5.8 4.3 8.5 4.3C10 4.3 11.3 5 12 6.2C12.7 5 14 4.3 15.5 4.3C18.2 4.3 20.5 6.4 20.5 9.3C20.5 15.1 12 20.2 12 20.2Z" stroke="#22706A" stroke-width="1.4" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      <h1 class="script">Pequeños Detalles</h1>
-      <p>DISEÑO E IMPRESIÓN</p>
+      <img src="icons/logo.png" alt="Pequeños Detalles - Diseño e Impresión" class="logo-img">
     </div>
     <nav id="tabs"></nav>
   </aside>
 
   <div style="flex:1; min-width:0;">
     <div id="mobilebrand">
-      <div class="brand-mark small">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 20.2C12 20.2 3.5 15.1 3.5 9.3C3.5 6.4 5.8 4.3 8.5 4.3C10 4.3 11.3 5 12 6.2C12.7 5 14 4.3 15.5 4.3C18.2 4.3 20.5 6.4 20.5 9.3C20.5 15.1 12 20.2 12 20.2Z" stroke="#22706A" stroke-width="1.4" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      <h1 class="script">Pequeños Detalles</h1>
+      <img src="icons/logo.png" alt="Pequeños Detalles - Diseño e Impresión" class="logo-img">
     </div>
     <div id="mobiletabs"></div>
     <main id="main">
