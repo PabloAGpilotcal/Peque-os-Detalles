@@ -180,6 +180,22 @@
   .badge.preparando{background:#FBEACB; color:#8A5A12;}
   .badge.listo{background:var(--mint); color:var(--rust-dark);}
   .badge.entregado{background:var(--rust); color:#fff; transform:rotate(0);}
+  .badge.cancelado{background:#E6E2DF; color:#6B625C; transform:rotate(0);}
+  .row-card.cancelada{opacity:.65;}
+  .field select.chico{font-size:12px; padding:8px 6px;}
+  .hint{font-size:12.5px; margin-top:6px; line-height:1.45;}
+  .hint.warn{color:var(--berry);}
+  .hint.info{color:var(--ink-soft);}
+  .cobro-box{border:1px solid var(--line); border-radius:8px; padding:12px; background:var(--paper);}
+  .cobro-box .mini{display:flex; justify-content:space-between; gap:8px; font-size:12.5px; padding:4px 0; border-bottom:1px dashed var(--line);}
+  .cobro-box .mini:last-of-type{border-bottom:0;}
+  .cobro-box .form-mini{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;}
+  .cobro-box .form-mini input, .cobro-box .form-mini select{width:100%; padding:8px; border-radius:6px; border:1px solid var(--line); background:var(--paper-card); color:var(--ink); font-size:13.5px; font-family:inherit;}
+  .hist-item{display:flex; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13px;}
+  .hist-item:last-child{border-bottom:0;}
+  .hist-sum{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px;}
+  .hist-sum div{background:var(--paper); border:1px solid var(--line); border-radius:6px; padding:8px; font-size:12px; color:var(--ink-soft);}
+  .hist-sum strong{display:block; font-size:14px; color:var(--ink);}
 
   .empty{
     border:1px dashed var(--line); border-radius:8px; padding:36px 20px;
@@ -441,6 +457,58 @@ function pedidoTotal(p){
 function cobradoDe(pedidoId){
   return state.cobros.filter(c => c.pedidoId === pedidoId).reduce((s,c) => s + Number(c.monto||0), 0);
 }
+// Un pedido cancelado no genera deuda
+function saldoPedido(p){
+  if(p.estado === 'cancelado') return 0;
+  return pedidoTotal(p) - cobradoDe(p.id);
+}
+function debePedido(p){ return saldoPedido(p) > 0.5; }
+function pedidoAbierto(p){ return p.estado !== 'entregado' && p.estado !== 'cancelado'; }
+
+function normNombre(s){
+  return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+}
+function clientesOrdenados(){
+  return [...state.clientes].sort((a,b) => String(a.nombre||'').localeCompare(String(b.nombre||''), 'es', { sensitivity:'base' }));
+}
+function distancia(a, b){
+  const m = a.length, n = b.length;
+  if(!m) return n; if(!n) return m;
+  let prev = Array.from({length:n+1}, (_,j) => j);
+  for(let i=1;i<=m;i++){
+    const cur = [i];
+    for(let j=1;j<=n;j++){
+      cur[j] = Math.min(prev[j]+1, cur[j-1]+1, prev[j-1] + (a[i-1]===b[j-1]?0:1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+// Devuelve { exacto: cliente|null, parecidos: [clientes] }
+function buscarSimilares(nombre, excluirId){
+  const q = normNombre(nombre);
+  const res = { exacto:null, parecidos:[] };
+  if(!q) return res;
+  const qPrimera = q.split(' ')[0];
+  state.clientes.forEach(c => {
+    if(c.id === excluirId) return;
+    const n = normNombre(c.nombre);
+    if(n === q){ res.exacto = c; return; }
+    const nPrimera = n.split(' ')[0];
+    const contiene = q.length >= 3 && (n.includes(q) || q.includes(n));
+    const typo = Math.max(q.length, n.length) >= 4 && distancia(q, n) <= (Math.max(q.length, n.length) >= 8 ? 2 : 1);
+    const mismaPrimera = qPrimera.length >= 3 && (qPrimera === nPrimera || distancia(qPrimera, nPrimera) <= 1);
+    if(contiene || typo || mismaPrimera) res.parecidos.push(c);
+  });
+  res.parecidos.sort((a,b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity:'base' }));
+  return res;
+}
+
+const METODOS_COBRO = ['Efectivo', 'Transferencia', 'Mercado Pago', 'Tarjeta', 'Otro'];
+function metodoSelectHtml(id, cls){
+  return `<select id="${id}" ${cls?`class="${cls}"`:''}><option value="">— Elegí cómo pagó —</option>` +
+    METODOS_COBRO.map(m => `<option value="${m}">${m}</option>`).join('') + `</select>`;
+}
 
 /* ---------------- Tabs ---------------- */
 const TABS = [
@@ -485,10 +553,9 @@ function renderAll(){
 /* ---------------- Resumen ---------------- */
 function renderResumen(){
   const el = document.getElementById('view-resumen');
-  const activos = state.pedidos.filter(p => p.estado !== 'entregado');
+  const activos = state.pedidos.filter(pedidoAbierto);
   const pendiente = state.pedidos.reduce((s,p) => {
-    const saldo = pedidoTotal(p) - cobradoDe(p.id);
-    return s + Math.max(saldo, 0);
+    return s + Math.max(saldoPedido(p), 0);
   }, 0);
   const now = new Date();
   const cobradoMes = state.cobros.filter(c => {
@@ -498,9 +565,8 @@ function renderResumen(){
   const valorInsumos = state.insumos.reduce((s,i) => s + (Number(i.costoUnitario)||0) * (Number(i.stock)||0), 0);
 
   const pendientes = state.pedidos
-    .filter(p => p.estado !== 'entregado' || (pedidoTotal(p) - cobradoDe(p.id)) > 0.5)
-    .sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''))
-    .slice(0,6);
+    .filter(p => pedidoAbierto(p) || debePedido(p))
+    .sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''));
 
   el.innerHTML = `
     <div class="pagehead">
@@ -512,7 +578,7 @@ function renderResumen(){
       <div class="card stat pine"><div class="label">Cobrado este mes</div><div class="value num">${money(cobradoMes)}</div></div>
       <div class="card stat rust"><div class="label">Valor en insumos</div><div class="value num">${money(valorInsumos)}</div></div>
     </div>
-    <div class="section-title">Pedidos pendientes</div>
+    <div class="section-title">Pedidos pendientes (${pendientes.length})</div>
     ${pendientes.length ? `<div class="list">${pendientes.map(p => pedidoRowHtml(p)).join('')}</div>`
       : (state.pedidos.length
           ? emptyHtml('No tenés pedidos pendientes', 'Todo entregado y cobrado. ¡Buen trabajo!')
@@ -607,7 +673,7 @@ function renderClientes(){
       <div><h2>Clientes</h2><p>${state.clientes.length} cliente${state.clientes.length===1?'':'s'}</p></div>
       <button class="btn" id="btn-new-cliente">+ Nuevo cliente</button>
     </div>
-    ${state.clientes.length ? `<div class="list">${state.clientes.map(c => {
+    ${state.clientes.length ? `<div class="list">${clientesOrdenados().map(c => {
       const pedidosCliente = state.pedidos.filter(p => p.clienteId === c.id);
       return `<div class="row-card">
         <div class="row-main">
@@ -615,6 +681,7 @@ function renderClientes(){
           <div class="row-sub">${escapeHtml(c.telefono||'sin teléfono')} · ${pedidosCliente.length} pedido${pedidosCliente.length===1?'':'s'}</div>
         </div>
         <div class="row-right">
+          <button class="btn secondary small" data-hist-cliente="${c.id}">Historial</button>
           <button class="btn secondary small" data-edit-cliente="${c.id}">Editar</button>
           <button class="btn ghost small" data-del-cliente="${c.id}">Eliminar</button>
         </div>
@@ -622,6 +689,7 @@ function renderClientes(){
     }).join('')}</div>` : emptyHtml('Todavía no cargaste clientes', 'Sumá tu primera clienta para poder anotarle pedidos.')}
   `;
   el.querySelector('#btn-new-cliente').onclick = () => openClienteForm();
+  el.querySelectorAll('[data-hist-cliente]').forEach(b => b.onclick = () => openHistorialCliente(b.dataset.histCliente));
   el.querySelectorAll('[data-edit-cliente]').forEach(b => b.onclick = () => openClienteForm(b.dataset.editCliente));
   el.querySelectorAll('[data-del-cliente]').forEach(b => b.onclick = () => confirmDelete('clientes', b.dataset.delCliente, 'cliente', renderClientesRefresh));
 }
@@ -629,13 +697,27 @@ async function renderClientesRefresh(){ await loadAll(); }
 
 function openClienteForm(id){
   const c = id ? state.clientes.find(x => x.id === id) : null;
+  let confirmadoNombre = null; // nombre (normalizado) que ya confirmó como "otra persona"
   openModal(c ? 'Editar cliente' : 'Nuevo cliente', `
-    <div class="field"><label>Nombre</label><input id="f-nombre" value="${c?escapeAttr(c.nombre):''}" placeholder="Nombre del cliente"></div>
+    <div class="field"><label>Nombre</label><input id="f-nombre" value="${c?escapeAttr(c.nombre):''}" placeholder="Nombre del cliente" autocomplete="off">
+      <div id="nombre-hint" class="hint"></div></div>
     <div class="field"><label>Teléfono</label><input id="f-telefono" value="${c?escapeAttr(c.telefono||''):''}" placeholder="Opcional"></div>
     <div class="field"><label>Notas</label><textarea id="f-notas" placeholder="Opcional">${c?escapeHtml(c.notas||''):''}</textarea></div>
   `, async () => {
     const nombre = document.getElementById('f-nombre').value.trim();
     if(!nombre){ toast('Poné un nombre'); return false; }
+    const sim = buscarSimilares(nombre, c ? c.id : null);
+    if(sim.exacto){
+      toast('Ya existe un cliente con ese nombre');
+      mostrarHint();
+      return false;
+    }
+    if(sim.parecidos.length && confirmadoNombre !== normNombre(nombre)){
+      confirmadoNombre = normNombre(nombre);
+      mostrarHint(true);
+      toast('Hay clientes parecidos. Si es otra persona, tocá Guardar de nuevo');
+      return false;
+    }
     const data = {
       nombre,
       telefono: document.getElementById('f-telefono').value.trim(),
@@ -647,14 +729,71 @@ function openClienteForm(id){
     toast(c ? 'Cliente actualizado' : 'Cliente agregado');
     return true;
   });
+
+  function mostrarHint(enfatizar){
+    const box = document.getElementById('nombre-hint');
+    if(!box) return;
+    const nombre = document.getElementById('f-nombre').value.trim();
+    const sim = buscarSimilares(nombre, c ? c.id : null);
+    if(sim.exacto){
+      box.className = 'hint warn';
+      box.innerHTML = `⚠ <strong>${escapeHtml(sim.exacto.nombre)}</strong> ya está cargado. No se pueden repetir clientes.`;
+    } else if(sim.parecidos.length){
+      box.className = 'hint ' + (enfatizar ? 'warn' : 'info');
+      box.innerHTML = `Ya hay clientes parecidos: <strong>${sim.parecidos.slice(0,5).map(x => escapeHtml(x.nombre)).join(', ')}</strong>. ` +
+        (enfatizar ? 'Si es otra persona, tocá Guardar de nuevo.' : 'Fijate que no sea la misma.');
+    } else {
+      box.className = 'hint'; box.innerHTML = '';
+    }
+  }
+  const inp = document.getElementById('f-nombre');
+  inp.oninput = () => mostrarHint(false);
+  if(c) mostrarHint(false);
+}
+
+function openHistorialCliente(id){
+  const c = state.clientes.find(x => x.id === id);
+  if(!c) return;
+  const peds = state.pedidos.filter(p => p.clienteId === id);
+  const cobs = state.cobros.filter(k => k.clienteId === id);
+  const totalPedidos = peds.filter(p => p.estado !== 'cancelado').reduce((s,p) => s + pedidoTotal(p), 0);
+  const totalCobrado = cobs.reduce((s,k) => s + Number(k.monto||0), 0);
+  const debe = peds.reduce((s,p) => s + Math.max(saldoPedido(p), 0), 0);
+  const eventos = [
+    ...peds.map(p => ({ tipo:'pedido', fecha:p.fecha||'', p })),
+    ...cobs.map(k => ({ tipo:'cobro', fecha:k.fecha||'', k })),
+  ].sort((a,b) => b.fecha.localeCompare(a.fecha));
+  const lineas = eventos.map(e => {
+    if(e.tipo === 'pedido'){
+      const p = e.p;
+      const desc = (p.items||[]).map(i => i.desc).filter(Boolean).join(', ');
+      const extra = p.estado === 'cancelado' ? 'Cancelado' : (debePedido(p) ? 'debe ' + money(saldoPedido(p)) : 'cobrado');
+      return `<div class="hist-item"><div><strong>Pedido</strong> · ${fmtDate(e.fecha)}<div class="row-sub">${escapeHtml(desc || 'sin detalle')}</div>
+        <div class="row-sub"><span class="badge ${p.estado}">${estadoLabel(p.estado)}</span> ${extra}</div></div>
+        <div style="text-align:right;"><div class="num">${money(pedidoTotal(p))}</div><button class="btn secondary small" data-hist-ver="${p.id}" style="margin-top:4px;">Ver</button></div></div>`;
+    }
+    const k = e.k;
+    return `<div class="hist-item"><div><strong>Cobro</strong> · ${fmtDate(e.fecha)}<div class="row-sub">${escapeHtml(k.metodo||'sin método')}${k.pedidoId ? ' · de un pedido' : ''}</div></div>
+      <div class="num" style="color:var(--pine); font-weight:600;">+ ${money(k.monto)}</div></div>`;
+  }).join('');
+  openModal('Historial de ' + escapeHtml(c.nombre), `
+    <div class="hist-sum">
+      <div>Pedidos<strong>${money(totalPedidos)}</strong></div>
+      <div>Cobrado<strong>${money(totalCobrado)}</strong></div>
+      <div>Debe<strong style="color:${debe>0.5?'var(--berry)':'var(--pine)'}">${money(debe)}</strong></div>
+    </div>
+    ${lineas || emptyHtml('Sin movimientos', 'Este cliente todavía no tiene pedidos ni cobros.')}
+  `, null, { cerrar:true });
+  document.querySelectorAll('[data-hist-ver]').forEach(b => b.onclick = () => { closeModal(); openPedidoForm(b.dataset.histVer); });
 }
 
 /* ---------------- Pedidos ---------------- */
 function pedidoRowHtml(p){
   const total = pedidoTotal(p);
   const cobrado = cobradoDe(p.id);
-  const saldo = total - cobrado;
-  return `<div class="row-card">
+  const saldo = saldoPedido(p);
+  const cancelado = p.estado === 'cancelado';
+  return `<div class="row-card ${cancelado?'cancelada':''}">
     <div class="row-main">
       <div class="row-title">${escapeHtml(clienteNombre(p.clienteId))}</div>
       <div class="row-sub">${fmtDate(p.fecha)} · ${(p.items||[]).length} ítem${(p.items||[]).length===1?'':'s'}</div>
@@ -663,14 +802,15 @@ function pedidoRowHtml(p){
     <div class="row-right">
       <div style="text-align:right;">
         <div class="amount num">${money(total)}</div>
-        ${saldo > 0.5 ? `<div class="row-sub" style="color:var(--berry)">debe ${money(saldo)}</div>` : `<div class="row-sub" style="color:var(--pine)">cobrado</div>`}
+        ${cancelado ? (cobrado > 0.5 ? `<div class="row-sub">seña cobrada ${money(cobrado)}</div>` : `<div class="row-sub">cancelado</div>`)
+          : saldo > 0.5 ? `<div class="row-sub" style="color:var(--berry)">debe ${money(saldo)}</div>` : `<div class="row-sub" style="color:var(--pine)">cobrado</div>`}
       </div>
       <button class="btn secondary small" data-open-pedido="${p.id}">Ver</button>
     </div>
   </div>`;
 }
 function estadoLabel(e){
-  return e === 'pendiente' ? 'Pendiente' : e === 'preparando' ? 'Preparando' : e === 'listo' ? 'Listo' : 'Entregado';
+  return e === 'pendiente' ? 'Pendiente' : e === 'preparando' ? 'Preparando' : e === 'listo' ? 'Listo' : e === 'cancelado' ? 'Cancelado' : 'Entregado';
 }
 
 let filtroPedidoEstado = 'todos';
@@ -679,10 +819,9 @@ let filtroPedidoCobro = 'todos';
 function pedidoCumpleFiltros(p){
   if(filtroPedidoEstado !== 'todos' && p.estado !== filtroPedidoEstado) return false;
   if(filtroPedidoCobro !== 'todos'){
-    const saldo = pedidoTotal(p) - cobradoDe(p.id);
-    const debe = saldo > 0.5;
+    const debe = debePedido(p);
     if(filtroPedidoCobro === 'debe' && !debe) return false;
-    if(filtroPedidoCobro === 'cobrado' && debe) return false;
+    if(filtroPedidoCobro === 'cobrado' && (debe || p.estado === 'cancelado')) return false;
   }
   return true;
 }
@@ -710,6 +849,7 @@ function renderPedidos(){
           {value:'preparando', label:'Preparando'},
           {value:'listo', label:'Listo'},
           {value:'entregado', label:'Entregado'},
+          {value:'cancelado', label:'Cancelado'},
         ], filtroPedidoEstado)}
       </div>
       <div style="display:flex; flex-wrap:wrap; gap:6px;">
@@ -741,7 +881,7 @@ function openPedidoForm(id){
   const p = id ? state.pedidos.find(x => x.id === id) : null;
   const items = p ? JSON.parse(JSON.stringify(p.items||[])) : [{ desc:'', cantidad:1, precio:0 }];
 
-  const clienteOptions = state.clientes.map(c =>
+  const clienteOptions = (p ? '' : '<option value="">— Elegí un cliente —</option>') + clientesOrdenados().map(c =>
     `<option value="${c.id}" ${p && p.clienteId===c.id ? 'selected':''}>${escapeHtml(c.nombre)}</option>`
   ).join('');
 
@@ -769,22 +909,40 @@ function openPedidoForm(id){
         <option value="preparando" ${p&&p.estado==='preparando'?'selected':''}>Preparando</option>
         <option value="listo" ${p&&p.estado==='listo'?'selected':''}>Listo</option>
         <option value="entregado" ${p&&p.estado==='entregado'?'selected':''}>Entregado</option>
+        <option value="cancelado" ${p&&p.estado==='cancelado'?'selected':''}>Cancelado</option>
       </select>
     </div>
     <div class="field"><label>Notas</label><textarea id="f-notas">${p?escapeHtml(p.notas||''):''}</textarea></div>
     <div class="total-line"><span>Total del pedido</span><strong class="num" id="total-preview">${money(items.reduce((s,i)=>s+i.cantidad*i.precio,0))}</strong></div>
+    <div class="field" style="margin-top:16px;"><label>${p ? 'Cobros de este pedido' : 'Seña o pago inicial (opcional)'}</label>
+      <div class="cobro-box" id="cobro-box"></div>
+    </div>
   `;
 
   openModal(p ? 'Editar pedido' : 'Nuevo pedido', body, async () => {
     const clienteId = document.getElementById('f-cliente').value;
+    if(!clienteId){ toast('Elegí un cliente'); return false; }
     const fecha = document.getElementById('f-fecha').value || todayStr();
     const estado = document.getElementById('f-estado').value;
     const notas = document.getElementById('f-notas').value.trim();
     const cleanItems = items.filter(i => i.desc.trim() !== '');
     if(!cleanItems.length){ toast('Agregá al menos un producto'); return false; }
     const data = { clienteId, fecha, estado, notas, items: cleanItems };
-    if(p) await updateDoc('pedidos', p.id, data);
-    else await addDoc('pedidos', data);
+    if(p){
+      await updateDoc('pedidos', p.id, data);
+      // si cambió de cliente, los cobros de este pedido siguen el mismo cliente
+      if(p.clienteId !== clienteId){
+        for(const k of state.cobros.filter(k => k.pedidoId === p.id)) await updateDoc('cobros', k.id, { clienteId });
+      }
+    } else {
+      const nuevoId = await addDoc('pedidos', data);
+      const seña = Number((document.getElementById('sena-monto')||{}).value)||0;
+      if(seña > 0){
+        const metodo = (document.getElementById('sena-metodo')||{}).value;
+        if(!metodo){ await deleteDoc('pedidos', nuevoId); toast('Elegí cómo pagó la seña'); return false; }
+        await addDoc('cobros', { clienteId, pedidoId: nuevoId, monto: seña, fecha, metodo, nota: 'Seña' });
+      }
+    }
     await loadAll();
     toast(p ? 'Pedido actualizado' : 'Pedido creado');
     return true;
@@ -817,6 +975,53 @@ function openPedidoForm(id){
     items.push({ desc:'', cantidad:1, precio:0 });
     refreshItems();
   };
+  renderCobroBox();
+
+  // Cobros dentro del pedido: se anotan sin salir de acá
+  function renderCobroBox(){
+    const box = document.getElementById('cobro-box');
+    if(!box) return;
+    if(!p){
+      box.innerHTML = `
+        <div class="form-mini" style="margin-top:0;">
+          <input id="sena-monto" type="number" min="0" step="1" placeholder="Monto de la seña">
+          ${metodoSelectHtml('sena-metodo')}
+        </div>
+        <div class="hint info">Si te dejó seña, anotala acá. Se suma a los cobros del pedido.</div>`;
+      return;
+    }
+    const cobrosP = state.cobros.filter(k => k.pedidoId === p.id).sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''));
+    const actual = state.pedidos.find(x => x.id === p.id) || p;
+    const total = pedidoTotal(actual);
+    const cobrado = cobradoDe(p.id);
+    const saldo = saldoPedido(actual);
+    const cancelado = actual.estado === 'cancelado';
+    box.innerHTML = `
+      <div style="font-size:13px; margin-bottom:6px;">Total ${money(total)} · Cobrado <strong style="color:var(--pine)">${money(cobrado)}</strong> ·
+        ${cancelado ? '<strong>Cancelado</strong>' : saldo > 0.5 ? `Debe <strong style="color:var(--berry)">${money(saldo)}</strong>` : '<strong style="color:var(--pine)">Saldado ✓</strong>'}</div>
+      ${cobrosP.map(k => `<div class="mini"><span>${fmtDate(k.fecha)} · ${escapeHtml(k.metodo||'sin método')}</span><strong class="num">${money(k.monto)}</strong></div>`).join('')}
+      ${cancelado ? '' : `
+      <div class="form-mini">
+        <input id="pc-monto" type="number" min="0" step="1" placeholder="Monto" value="${saldo > 0.5 ? Math.round(saldo) : ''}">
+        ${metodoSelectHtml('pc-metodo')}
+        <input id="pc-fecha" type="date" value="${todayStr()}">
+        <button type="button" class="btn small" id="pc-anotar">Anotar cobro</button>
+      </div>`}`;
+    const btn = document.getElementById('pc-anotar');
+    if(btn) btn.onclick = async () => {
+      const monto = Number(document.getElementById('pc-monto').value)||0;
+      const metodo = document.getElementById('pc-metodo').value;
+      if(monto <= 0){ toast('Poné un monto mayor a 0'); return; }
+      if(!metodo){ toast('Elegí cómo pagó'); return; }
+      await addDoc('cobros', {
+        clienteId: p.clienteId, pedidoId: p.id, monto,
+        fecha: document.getElementById('pc-fecha').value || todayStr(), metodo, nota: '',
+      });
+      await loadAll();
+      toast('Cobro registrado');
+      renderCobroBox();
+    };
+  }
 }
 
 /* ---------------- Insumos ---------------- */
@@ -963,11 +1168,27 @@ function openInsumoForm(id){
 function renderCobros(){
   const el = document.getElementById('view-cobros');
   const ordenados = [...state.cobros].sort((a,b) => (b.fecha||'').localeCompare(a.fecha||''));
+  const porCobrar = state.pedidos.filter(debePedido).sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''));
+  const totalDeuda = porCobrar.reduce((s,p) => s + saldoPedido(p), 0);
   el.innerHTML = `
     <div class="pagehead">
       <div><h2>Cobros</h2><p>Pagos y señas recibidas</p></div>
       <button class="btn" id="btn-new-cobro">+ Nuevo cobro</button>
     </div>
+    <div class="section-title" style="margin-top:0;">Pendientes de cobro${porCobrar.length ? ` (${porCobrar.length}) · ${money(totalDeuda)}` : ''}</div>
+    ${porCobrar.length ? `<div class="list">${porCobrar.map(p => `
+      <div class="row-card">
+        <div class="row-main">
+          <div class="row-title">${escapeHtml(clienteNombre(p.clienteId))}</div>
+          <div class="row-sub">${fmtDate(p.fecha)} · ${escapeHtml((p.items||[]).map(i => i.desc).filter(Boolean).join(', ').slice(0,40) || 'pedido')} · total ${money(pedidoTotal(p))}</div>
+        </div>
+        <div class="row-right">
+          <div class="amount pending num">${money(saldoPedido(p))}</div>
+          <button class="btn small" data-cobrar-pedido="${p.id}">Cobrar</button>
+        </div>
+      </div>`).join('')}</div>`
+      : emptyHtml('No hay cobros pendientes', 'Todos los pedidos están saldados.')}
+    <div class="section-title">Cobros registrados</div>
     ${ordenados.length ? `<div class="list">${ordenados.map(c => `
       <div class="row-card">
         <div class="row-main">
@@ -982,32 +1203,43 @@ function renderCobros(){
     `).join('')}</div>` : emptyHtml('Todavía no registraste cobros', 'Anotá acá las señas y pagos que te van haciendo.')}
   `;
   el.querySelector('#btn-new-cobro').onclick = () => openCobroForm();
+  el.querySelectorAll('[data-cobrar-pedido]').forEach(b => b.onclick = () => {
+    const p = state.pedidos.find(x => x.id === b.dataset.cobrarPedido);
+    if(p) openCobroForm({ clienteId: p.clienteId, pedidoId: p.id });
+  });
   el.querySelectorAll('[data-del-cobro]').forEach(b => b.onclick = () => confirmDelete('cobros', b.dataset.delCobro, 'cobro', loadAll));
 }
 
-function openCobroForm(){
+function openCobroForm(pre){
   if(!state.clientes.length){
     toast('Primero cargá al menos un cliente');
     switchTab('clientes');
     return;
   }
-  const clienteOptions = state.clientes.map(c => `<option value="${c.id}">${escapeHtml(c.nombre)}</option>`).join('');
+  pre = pre || {};
+  let montoTocado = false;
+  const clienteOptions = '<option value="">— Elegí un cliente —</option>' + clientesOrdenados().map(c =>
+    `<option value="${c.id}" ${pre.clienteId===c.id?'selected':''}>${escapeHtml(c.nombre)}</option>`).join('');
   openModal('Nuevo cobro', `
     <div class="field"><label>Cliente</label><select id="f-cliente">${clienteOptions}</select></div>
-    <div class="field"><label>Pedido asociado (opcional)</label><select id="f-pedido"><option value="">— ninguno —</option></select></div>
+    <div class="field"><label>Pedido asociado (opcional)</label><select id="f-pedido" class="chico"><option value="">Primero elegí un cliente</option></select></div>
     <div class="field"><label>Monto</label><input id="f-monto" type="number" min="0" step="1" value="0"></div>
     <div class="field"><label>Fecha</label><input id="f-fecha" type="date" value="${todayStr()}"></div>
-    <div class="field"><label>Método</label><input id="f-metodo" placeholder="Ej: efectivo, transferencia" value="efectivo"></div>
+    <div class="field"><label>Método de cobro</label>${metodoSelectHtml('f-metodo')}</div>
     <div class="field"><label>Nota</label><textarea id="f-nota" placeholder="Opcional"></textarea></div>
   `, async () => {
+    const clienteId = document.getElementById('f-cliente').value;
+    if(!clienteId){ toast('Elegí un cliente'); return false; }
     const monto = Number(document.getElementById('f-monto').value)||0;
     if(monto <= 0){ toast('Poné un monto mayor a 0'); return false; }
+    const metodo = document.getElementById('f-metodo').value;
+    if(!metodo){ toast('Elegí el método de cobro'); return false; }
     const data = {
-      clienteId: document.getElementById('f-cliente').value,
+      clienteId,
       pedidoId: document.getElementById('f-pedido').value || null,
       monto,
       fecha: document.getElementById('f-fecha').value || todayStr(),
-      metodo: document.getElementById('f-metodo').value.trim(),
+      metodo,
       nota: document.getElementById('f-nota').value.trim(),
     };
     await addDoc('cobros', data);
@@ -1016,17 +1248,38 @@ function openCobroForm(){
     return true;
   });
 
-  function refreshPedidoOptions(){
+  function etiquetaPedido(p){
+    const desc = (p.items||[]).map(i => i.desc).filter(Boolean).join(', ');
+    const corta = desc.length > 22 ? desc.slice(0,21) + '…' : desc;
+    const base = `${fmtDate(p.fecha)}${corta ? ' · ' + corta : ''}`;
+    if(p.estado === 'cancelado') return `${base} · cancelado`;
+    return debePedido(p) ? `DEBE ${money(saldoPedido(p))} · ${base}` : `${base} · saldado`;
+  }
+  function refreshPedidoOptions(preferido){
     const clienteId = document.getElementById('f-cliente').value;
     const sel = document.getElementById('f-pedido');
-    const pedidosCliente = state.pedidos.filter(p => p.clienteId === clienteId);
-    sel.innerHTML = '<option value="">— ninguno —</option>' + pedidosCliente.map(p => {
-      const saldo = pedidoTotal(p) - cobradoDe(p.id);
-      return `<option value="${p.id}">${fmtDate(p.fecha)} · ${money(pedidoTotal(p))}${saldo>0.5 ? ' (debe '+money(saldo)+')' : ' (saldado)'}</option>`;
-    }).join('');
+    if(!clienteId){ sel.innerHTML = '<option value="">Primero elegí un cliente</option>'; return; }
+    const todos = state.pedidos.filter(p => p.clienteId === clienteId);
+    const deudas = todos.filter(debePedido).sort((a,b) => (a.fecha||'').localeCompare(b.fecha||''));
+    const resto = todos.filter(p => !debePedido(p)).sort((a,b) => (b.fecha||'').localeCompare(a.fecha||''));
+    sel.innerHTML =
+      deudas.map(p => `<option value="${p.id}">${escapeHtml(etiquetaPedido(p))}</option>`).join('') +
+      '<option value="">— ninguno —</option>' +
+      resto.map(p => `<option value="${p.id}">${escapeHtml(etiquetaPedido(p))}</option>`).join('');
+    if(preferido && todos.some(p => p.id === preferido)) sel.value = preferido;
+    else sel.value = deudas.length ? deudas[0].id : '';
+    sugerirMonto();
   }
-  document.getElementById('f-cliente').onchange = refreshPedidoOptions;
-  refreshPedidoOptions();
+  function sugerirMonto(){
+    if(montoTocado) return;
+    const pid = document.getElementById('f-pedido').value;
+    const p = pid ? state.pedidos.find(x => x.id === pid) : null;
+    document.getElementById('f-monto').value = p && debePedido(p) ? Math.round(saldoPedido(p)) : 0;
+  }
+  document.getElementById('f-monto').oninput = () => { montoTocado = true; };
+  document.getElementById('f-cliente').onchange = () => refreshPedidoOptions();
+  document.getElementById('f-pedido').onchange = sugerirMonto;
+  refreshPedidoOptions(pre.pedidoId);
 }
 
 /* ---------------- Reportes ---------------- */
@@ -1166,16 +1419,18 @@ function openModal(title, bodyHtml, onSave, extra){
     ${bodyHtml}
     <div class="modal-actions">
       ${extra && extra.onDelete ? `<button class="btn danger" id="modal-delete" style="margin-right:auto;">Eliminar</button>` : ''}
-      <button class="btn secondary" id="modal-cancel">Cancelar</button>
-      <button class="btn" id="modal-save">Guardar</button>
+      <button class="btn secondary" id="modal-cancel">${extra && extra.cerrar ? 'Cerrar' : 'Cancelar'}</button>
+      ${extra && extra.cerrar ? '' : '<button class="btn" id="modal-save">Guardar</button>'}
     </div>
   `;
   document.getElementById('overlay').classList.add('open');
   document.getElementById('modal-cancel').onclick = closeModal;
-  document.getElementById('modal-save').onclick = async () => {
-    const ok = await onSave();
-    if(ok !== false) closeModal();
-  };
+  if(!(extra && extra.cerrar)){
+    document.getElementById('modal-save').onclick = async () => {
+      const ok = await onSave();
+      if(ok !== false) closeModal();
+    };
+  }
   if(extra && extra.onDelete){
     document.getElementById('modal-delete').onclick = () => { closeModal(); extra.onDelete(); };
   }
