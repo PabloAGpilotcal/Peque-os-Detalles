@@ -316,7 +316,10 @@ async function initStorage(){
     }
   }catch(e){}
   DB_MODE = 'local';
-  showBanner('Los datos se guardan en este dispositivo. Hacé un respaldo desde "Exportar" de vez en cuando.');
+  // Le pide al navegador que NO borre los datos solos si se queda sin espacio
+  try{
+    if(navigator.storage && navigator.storage.persist){ await navigator.storage.persist(); }
+  }catch(e){}
 }
 
 function showBanner(msg){
@@ -325,12 +328,40 @@ function showBanner(msg){
   b.classList.add('show');
 }
 
+/* ---------------- Aviso de respaldo ---------------- */
+function ultimoRespaldoISO(){
+  try{ return localStorage.getItem('mn_ultimoRespaldo') || ''; }catch(e){ return ''; }
+}
+function diasDesdeRespaldo(){
+  const iso = ultimoRespaldoISO();
+  if(!iso) return null;
+  const t = new Date(iso).getTime();
+  if(isNaN(t)) return null;
+  return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+}
+function hayDatosCargados(){
+  return ['clientes','insumos','pedidos','cobros','compras'].some(c => (state[c]||[]).length > 0);
+}
+function refreshBackupBanner(){
+  const b = document.getElementById('banner');
+  if(DB_MODE !== 'local' || !hayDatosCargados()){ b.classList.remove('show'); return; }
+  const dias = diasDesdeRespaldo();
+  let msg = '';
+  if(dias === null) msg = 'Todavía no descargaste ningún respaldo. Entrá a Resumen y tocá "Descargar respaldo" para guardar una copia de tus datos.';
+  else if(dias >= 7) msg = `Hace ${dias} días que no descargás un respaldo. Entrá a Resumen y tocá "Descargar respaldo".`;
+  if(msg) showBanner(msg); else b.classList.remove('show');
+}
+
 function localRead(col){
   try{ return JSON.parse(localStorage.getItem('mn_'+col) || '[]'); }
   catch(e){ return []; }
 }
 function localWrite(col, arr){
-  try{ localStorage.setItem('mn_'+col, JSON.stringify(arr)); }catch(e){}
+  try{ localStorage.setItem('mn_'+col, JSON.stringify(arr)); }
+  catch(e){
+    // Antes fallaba en silencio: ahora avisa si no se pudo guardar
+    try{ toast('⚠ No se pudo guardar. Descargá un respaldo y liberá espacio.'); }catch(_){}
+  }
 }
 function genId(){ return 'id' + Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
 
@@ -376,7 +407,11 @@ const state = { clientes: [], insumos: [], pedidos: [], cobros: [], compras: [] 
 
 const fmt = new Intl.NumberFormat('es-AR', { style:'currency', currency:'ARS', maximumFractionDigits:0 });
 function money(n){ return fmt.format(n||0); }
-function todayStr(){ return new Date().toISOString().slice(0,10); }
+// Fecha de HOY en hora local (antes usaba UTC y de noche daba la fecha de mañana)
+function todayStr(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
 function fmtDate(s){
   if(!s) return '';
   const [y,m,d] = s.split('-');
@@ -393,6 +428,7 @@ async function loadAll(){
   state.cobros = cobros;
   state.compras = compras;
   renderAll();
+  refreshBackupBanner();
 }
 
 function clienteNombre(id){
@@ -486,6 +522,11 @@ function renderResumen(){
     <div class="card" style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; justify-content:space-between;">
       <div style="font-size:13px; color:var(--ink-soft); max-width:420px;">
         Los datos quedan guardados en este celular o computadora. Descargá un respaldo de vez en cuando para no perderlos si cambiás de dispositivo.
+        <div style="margin-top:6px; font-weight:600; color:${(diasDesdeRespaldo()===null || diasDesdeRespaldo()>=7) && hayDatosCargados() ? 'var(--berry)' : 'var(--rust-dark)'};">
+          ${ultimoRespaldoISO() && diasDesdeRespaldo()!==null
+            ? 'Último respaldo: ' + (diasDesdeRespaldo()===0 ? 'hoy' : diasDesdeRespaldo()===1 ? 'ayer' : 'hace ' + diasDesdeRespaldo() + ' días')
+            : 'Todavía no hiciste ningún respaldo'}
+        </div>
       </div>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button class="btn secondary small" id="btn-export">Descargar respaldo</button>
@@ -508,12 +549,13 @@ function emptyHtml(title, sub){
 
 function exportBackup(){
   const data = {
-    version: 1,
+    version: 2,
     exportadoEn: new Date().toISOString(),
     clientes: state.clientes,
     insumos: state.insumos,
     pedidos: state.pedidos,
     cobros: state.cobros,
+    compras: state.compras,
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -524,7 +566,10 @@ function exportBackup(){
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+  try{ localStorage.setItem('mn_ultimoRespaldo', data.exportadoEn); }catch(e){}
   toast('Respaldo descargado');
+  renderResumen();
+  refreshBackupBanner();
 }
 
 function importBackup(file){
@@ -541,6 +586,8 @@ function importBackup(file){
         for(const col of ['clientes','insumos','pedidos','cobros']){
           localWrite(col, Array.isArray(data[col]) ? data[col] : []);
         }
+        // Los respaldos viejos (versión 1) no traían compras: en ese caso no se tocan las que ya hay
+        if(Array.isArray(data.compras)) localWrite('compras', data.compras);
         await loadAll();
         toast('Respaldo restaurado');
         return true;
@@ -988,7 +1035,7 @@ let reporteRango = { desde: null, hasta: null };
 function rangoPreset(preset){
   const hoy = new Date();
   const y = hoy.getFullYear(), m = hoy.getMonth(), d = hoy.getDate();
-  const toStr = (dt) => dt.toISOString().slice(0,10);
+  const toStr = (dt) => dt.getFullYear() + '-' + String(dt.getMonth()+1).padStart(2,'0') + '-' + String(dt.getDate()).padStart(2,'0');
   if(preset === 'hoy'){
     return { desde: toStr(new Date(y,m,d)), hasta: toStr(new Date(y,m,d)) };
   }
