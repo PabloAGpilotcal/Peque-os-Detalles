@@ -67,11 +67,34 @@
     66%{background-color:var(--fondo-1);}
     100%{background-color:var(--fondo-2);}
   }
-  @media (prefers-reduced-motion: reduce){ body{animation:none !important;} }
+  /* Destellos suaves: uno claro (se nota más cuando el fondo está oscuro) y uno oscuro (cuando está claro) */
+  :root{ --luz:rgba(255,255,255,.38); --sombra:rgba(0,100,110,.30); }
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --luz:rgba(110,255,255,.20); --sombra:rgba(0,0,0,.35); } }
+  :root[data-theme="dark"]{ --luz:rgba(110,255,255,.20); --sombra:rgba(0,0,0,.35); }
+  body::before, body::after{
+    content:''; position:fixed; z-index:-1; pointer-events:none;
+    width:75vmax; height:75vmax; border-radius:50%;
+    will-change:transform, opacity;
+  }
+  body::before{
+    top:-25vmax; left:-20vmax;
+    background:radial-gradient(circle, var(--luz) 0%, rgba(255,255,255,0) 65%);
+    animation:luzPulso 18s ease-in-out infinite, deriva1 27s ease-in-out infinite;
+  }
+  body::after{
+    bottom:-30vmax; right:-25vmax;
+    background:radial-gradient(circle, var(--sombra) 0%, rgba(0,0,0,0) 65%);
+    animation:sombraPulso 18s ease-in-out infinite, deriva2 33s ease-in-out infinite;
+  }
+  @keyframes luzPulso{0%{opacity:.15;} 33%{opacity:0;} 66%{opacity:1;} 100%{opacity:.15;}}
+  @keyframes sombraPulso{0%{opacity:.3;} 33%{opacity:1;} 66%{opacity:0;} 100%{opacity:.3;}}
+  @keyframes deriva1{0%,100%{transform:translate(0,0) scale(1);} 50%{transform:translate(22vmax,14vmax) scale(1.2);}}
+  @keyframes deriva2{0%,100%{transform:translate(0,0) scale(1.1);} 50%{transform:translate(-20vmax,-12vmax) scale(.9);}}
+  @media (prefers-reduced-motion: reduce){ body, body::before, body::after{animation:none !important;} body::before,body::after{opacity:0;} }
   body{
     margin:0;
     background-color:var(--fondo-2);
-    animation:fondoRespira 45s ease-in-out infinite;
+    animation:fondoRespira 18s ease-in-out infinite;
     color:var(--ink);
     font-family:'Public Sans', system-ui, sans-serif;
     -webkit-font-smoothing:antialiased;
