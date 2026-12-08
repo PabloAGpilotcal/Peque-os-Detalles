@@ -21,7 +21,7 @@
     --paper:#F3FBFA;
     --paper-card:#FFFFFF;
     --ink:#171717;
-    --ink-soft:#6B7876;
+    --ink-soft:#3B4A48;
     --rust:#2E8F87;
     --rust-dark:#22706A;
     --pine:#4C7A3F;
@@ -57,9 +57,21 @@
   *{box-sizing:border-box;}
   html,body{height:100%;}
   html{scroll-padding-top: env(safe-area-inset-top, 0px);}
+  /* Fondo celeste que va cambiando despacito de tono (más claro / más oscuro) */
+  :root{ --fondo-1:#00CFD3; --fondo-2:#02F7FA; --fondo-3:#6AFBFD; }
+  @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){ --fondo-1:#0A2E30; --fondo-2:#0E4A4D; --fondo-3:#126468; } }
+  :root[data-theme="dark"]{ --fondo-1:#0A2E30; --fondo-2:#0E4A4D; --fondo-3:#126468; }
+  @keyframes fondoRespira{
+    0%{background-color:var(--fondo-2);}
+    33%{background-color:var(--fondo-3);}
+    66%{background-color:var(--fondo-1);}
+    100%{background-color:var(--fondo-2);}
+  }
+  @media (prefers-reduced-motion: reduce){ body{animation:none !important;} }
   body{
     margin:0;
-    background:var(--paper);
+    background-color:var(--fondo-2);
+    animation:fondoRespira 45s ease-in-out infinite;
     color:var(--ink);
     font-family:'Public Sans', system-ui, sans-serif;
     -webkit-font-smoothing:antialiased;
@@ -259,7 +271,7 @@
     }
     #mobiletabs button.active{background:var(--ink); color:var(--paper-card); font-weight:600;}
     #mobilebrand{padding:14px 16px 0; display:flex !important; align-items:center; justify-content:center;}
-    #mobilebrand .logo-img{max-width:240px;}
+    #mobilebrand .logo-img{max-width:250px; background:#fff; border-radius:14px; padding:8px 16px; box-shadow:0 1px 4px rgba(0,60,60,.15);}
     #mobilebrand .brand-mark.small{width:32px; height:32px; margin-bottom:0; flex-shrink:0;}
     #mobilebrand h1{font-size:22px; margin:0; color:var(--rust-dark); line-height:1;}
     #main{padding:18px 16px 20px;}
